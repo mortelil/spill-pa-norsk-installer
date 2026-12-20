@@ -1,0 +1,27 @@
+[
+  {
+    "name": "qtbase-source.tar.gz",
+    "url": "https://codeload.github.com/qt/qtbase/tar.gz/refs/tags/v6.10.1",
+    "sha256": "088c248d7dfbcba1e60fc4fa7a46406c6c638687cd3dbd412cdd13fc21198df9"
+  },
+  {
+    "name": "qtsvg-source.tar.gz",
+    "url": "https://codeload.github.com/qt/qtsvg/tar.gz/refs/tags/v6.10.1",
+    "sha256": "8c2c82230f6acfb272b48078bd0257628a417b5f6932e10242e14469628bf855"
+  },
+  {
+    "name": "qtimageformats-source.tar.gz",
+    "url": "https://codeload.github.com/qt/qtimageformats/tar.gz/refs/tags/v6.10.1",
+    "sha256": "4f6ed3e6e4ca8fc3aca7aad0f414d9c270ac83113d69cf804c6bd88913ccf7c3"
+  },
+  {
+    "name": "qtwayland-source.tar.gz",
+    "url": "https://codeload.github.com/qt/qtwayland/tar.gz/refs/tags/v6.10.1",
+    "sha256": "d9828f1d5cb94f5e4e813a5e3eeb224a1f86a98af8fec4a464267f22484eea91"
+  },
+  {
+    "name": "pyside-setup-source.tar.gz",
+    "url": "https://codeload.github.com/pyside/pyside-setup/tar.gz/refs/tags/v6.10.1",
+    "sha256": "e64f5a59be6e792a294b98529dfe5af03497601cb654a44ce93377d96278095c"
+  }
+]
