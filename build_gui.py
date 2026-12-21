@@ -112,7 +112,12 @@ def gui_notices(root, version, slug, source_paths, app, out, options=None):
         '(på Linux også under PySide6/Qt/lib). Det er tillatt å modifisere og undersøke programmet '
         'for å feilsøke egne endringer i disse bibliotekene. Se kildearkivenes README og byggedokumentasjon.\n',
         encoding='utf-8')
-    shutil.copyfile(SHARED/'LICENSE', app/'licenses/Installer-MIT.txt')
+    # Older adapters copy the shared license under its former MIT filename.
+    # Normalize both the visible notices and the bundled copy.
+    for folder in (app/'licenses', app/'_internal/bundle/licenses'):
+        if folder.is_dir():
+            (folder/'Installer-MIT.txt').unlink(missing_ok=True)
+            shutil.copyfile(SHARED/'LICENSE', folder/'Installer-GPL-3.0.txt')
     if libraries_only:
         (app/'licenses/Installer-SOURCE.txt').write_text(
             'Denne pakken bruker den publiserte fellesinstallatøren uten spillspesifikke kodeendringer.\n'
@@ -164,7 +169,7 @@ coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name={folder!r}
     license=Path(sysconfig.get_path('stdlib'))/'LICENSE.txt'
     if license.exists():shutil.copyfile(license,app/'licenses/Python.txt')
     gui_notices(root, version, slug, source_paths, app, out, options)
-    for required in ('Python-3.12-LICENSE.txt','OpenSSL-3.0-LICENSE.txt','OpenSSL-3.5-LICENSE.txt','Installer-MIT.txt','Qt-INFO.txt',*options['required_dependency_licenses']):
+    for required in ('Python-3.12-LICENSE.txt','OpenSSL-3.0-LICENSE.txt','OpenSSL-3.5-LICENSE.txt','Installer-GPL-3.0.txt','Qt-INFO.txt',*options['required_dependency_licenses']):
         assert (app/'licenses'/required).is_file(), 'Mangler lisens: '+required
     platform='windows-x64' if sys.platform=='win32' else 'linux-x64'
     ext='zip' if sys.platform=='win32' else 'gztar'

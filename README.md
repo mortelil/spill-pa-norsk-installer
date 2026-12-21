@@ -18,7 +18,7 @@ Spillrepoene eier oversettelsene, modkoden, valg av modbiblioteker, spillhashver
 
 ## Bruke til egen oversettelse eller mod
 
-Du kan gjenbruke og tilpasse installatøren under [MIT-lisensen](LICENSE), med lisens- og opphavsrettsteksten beholdt. Du lager et eget distribusjonsrepo med en byggeadapter: et lite Python-skript som beskriver spillet og setter sammen pakken. Installatøren laster inn dette oppsettet fra `game.json`; den er ikke en generell modbehandler som importerer vilkårlige modarkiver.
+Du kan gjenbruke og tilpasse installatøren under [GNU GPL versjon 3](LICENSE) (`GPL-3.0-only`). Ved distribusjon må GPL-vilkårene følges, inkludert tilgang til tilsvarende kildekode og bevaring av lisens- og opphavsrettsmerknader. Du lager et eget distribusjonsrepo med en byggeadapter: et lite Python-skript som beskriver spillet og setter sammen pakken. Installatøren laster inn dette oppsettet fra `game.json`; den er ikke en generell modbehandler som importerer vilkårlige modarkiver.
 
 Grensesnittet er foreløpig på norsk og bruker tekster som «Installer norsk» og «Fjern norsk». For andre typer modder eller språk må disse tekstene tilpasses i felleskoden eller en egen fork. Spillets tittel, veiledning og modlasterens navn kan angis i manifestet.
 
@@ -40,7 +40,7 @@ build(ROOT, VERSION, 'spill-norsk', 'Spill-Norsk', prepare,
       source_paths=('LICENSE', 'README.md', 'mod/*.cs', 'nb/*.json'))
 ```
 
-`ROOT` er spillets `installer`-mappe. `prepare()` lager `bundle/game.json`, payload, `licenses/`, `sources/`, `THIRD-PARTY-NOTICES.txt` og separat oversettelses-ZIP, og returnerer `(bundle, dist)`. `source_paths` angir spillkilder som trengs for å gjenskape pakken. Som standard inkluderes felleskoden og dens MIT-lisens i `gui-kilder.zip`. Alternativet `libraries-only` er beskrevet nedenfor.
+`ROOT` er spillets `installer`-mappe. `prepare()` lager `bundle/game.json`, payload, `licenses/`, `sources/`, `THIRD-PARTY-NOTICES.txt` og separat oversettelses-ZIP, og returnerer `(bundle, dist)`. `source_paths` angir spillkilder som trengs for å gjenskape pakken. Som standard inkluderes felleskoden og dens GPLv3-lisens i `gui-kilder.zip`. Alternativet `libraries-only` er beskrevet nedenfor.
 
 Manifestet beskriver spill-ID, tittel, versjon, Steam-ID/mappe, programfil, kontrollsummer, filtyper og språkvalg. Valgfrie `variants` beskriver Windows og native Linux hver for seg. Genererte språkfiler bruker `json-items-overlay`; resultatet kontrolleres før skriving. Se spilladapterne over for komplette eksempler.
 
@@ -103,4 +103,12 @@ Steam-innstillinger endres ikke automatisk. Brukeren kopierer vist startalternat
 
 ## Lisens
 
-Felles installatørkode er [MIT-lisensiert](LICENSE). Oversettelser og tredjepartsbiblioteker beholder egne vilkår. Ferdige pakker inkluderer tredjepartslisenser og tilsvarende Qt/PySide6-kilder ved siden av programnedlastingen.
+Copyright (c) 2026 mortelil. Installatørens egen kode er lisensiert under **[GNU General Public License versjon 3](LICENSE)**, uten «eller senere versjoner» (`GPL-3.0-only`). Programmet leveres uten garanti, som beskrevet i lisensen.
+
+GPLv3 gjelder installatøren. **Separate oversettelsesfiler, spillressurser og tredjepartsbiblioteker beholder sine egne vilkår.** At de distribueres i samme nedlastingspakke, endrer ikke i seg selv lisensen deres. Deres vilkår må angis separat og må ikke begrense rettighetene mottakeren har til GPL-installatøren.
+
+Ved distribusjon av et ferdig installatørprogram må mottakeren også få tilgang til den tilsvarende kildekoden, inkludert egne endringer og nødvendige byggeskript, i tråd med GPLv3 §6. Standardpakken `gui-kilder.zip` inkluderer felleskoden. Med `libraries-only` må `installer_source_url` peke til den nøyaktige kildeversjonen som faktisk ble bygget, med tilgang som oppfyller GPLv3; lenken erstatter ikke kravet om komplett tilsvarende kildekode. Lisensen følger programmet som `licenses/Installer-GPL-3.0.txt`.
+
+Tredjepartslisenser følger med programmet, og tilsvarende Qt/PySide6-kilder leveres ved siden av programnedlastingen. GPLv3 gir ikke nye rettigheter til oversettelsene, spillets innhold eller tredjepartsbibliotekene.
+
+Lisensendringen gjelder fra denne revisjonen. Tidligere versjoner som ble publisert under MIT, beholder denne lisensen.

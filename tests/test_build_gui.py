@@ -30,7 +30,7 @@ class PackagingTests(unittest.TestCase):
         self.out = self.base/'dist'
         for path in (self.root/'inputs', self.shared, self.app/'licenses', self.out):
             path.mkdir(parents=True)
-        (self.shared/'LICENSE').write_text('Installer MIT license')
+        (self.shared/'LICENSE').write_text('Installer GPLv3 license')
         (self.shared/'app.py').write_text('# released installer source')
         (self.root/'package.py').write_text('# game build adapter')
         (self.root.parent/'translation.txt').write_text('translation source')
@@ -65,6 +65,15 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(url,z.read('LES-MEG.txt').decode())
         self.assertIn(url,(self.app/'licenses/Installer-SOURCE.txt').read_text())
         self.assertTrue((self.app/'licenses/Qt-sources/qt/LICENSE').is_file())
+
+    def test_legacy_adapter_license_name_is_replaced_in_both_locations(self):
+        for folder in (self.app/'licenses', self.app/'_internal/bundle/licenses'):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder/'Installer-MIT.txt').write_text('old adapter filename')
+        self.source_archive({})
+        for folder in (self.app/'licenses', self.app/'_internal/bundle/licenses'):
+            self.assertFalse((folder/'Installer-MIT.txt').exists())
+            self.assertEqual((folder/'Installer-GPL-3.0.txt').read_text(), 'Installer GPLv3 license')
 
     def test_invalid_source_and_package_options_fail(self):
         for manifest in ({'source_distribution':'libraries-only'},
