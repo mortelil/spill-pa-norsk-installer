@@ -1,4 +1,4 @@
-"""Shared, UI-independent offline installer. Game-specific values live in game.json."""
+"""Shared installer with optional pinned downloads. Game values live in game.json."""
 from pathlib import Path
 import hashlib
 import json
@@ -8,6 +8,7 @@ import tempfile
 import shutil
 import psutil
 import configparser
+import copy
 import stat
 import sys
 
@@ -112,7 +113,14 @@ class Installer:
     def payload(self, root=None):
         files = {}
         for name, expected in self.game['files'].items():
-            if 'generate' in expected:
+            if 'download' in expected or expected.get('generate', {}).get('type') == 'dotnet-resource-template':
+                if __package__:
+                    from .payloads import PayloadResolver
+                else:
+                    from payloads import PayloadResolver
+                resolver = PayloadResolver(self.bundle, self.game, safe_path, InstallError)
+                data = resolver.resolve(expected)
+            elif 'generate' in expected:
                 spec = expected['generate']
                 if root is None or spec['type'] != 'json-items-overlay':
                     raise InstallError('Ukjent språkfilformat.')
@@ -157,7 +165,8 @@ class Installer:
         if verify_game:
             for name, expected in self.game['game_checks'].items():
                 path = safe_path(root, name)
-                if not path.is_file() or digest(path.read_bytes()) != expected:
+                accepted = expected if isinstance(expected, list) else [expected]
+                if not path.is_file() or digest(path.read_bytes()) not in accepted:
                     raise InstallError(f'Spillfilene stemmer ikke med støttet bygg {self.game["build"]}. Ingen filer er endret.')
         return root
 
@@ -179,19 +188,40 @@ class Installer:
 
     def plan(self, folder):
         root = self.folder(folder)
+        selected_game = copy.deepcopy(self.game)
         data = self.payload(root)
+        # Downloads and local transforms can take time. The game, folder or
+        # selected platform may have changed while dependencies were prepared.
+        checked_root = self.folder(root)
+        if checked_root != root or self.game != selected_game:
+            raise InstallError('Spillmappa eller spillutgaven ble endret under klargjøringen. Kontroller installasjonen på nytt.')
         state = self.state(root)
         # Unknown injectors/older manual patches must not be silently overwritten.
         for name in self.game.get('conflicts', []):
             if safe_path(root, name).exists():
                 raise InstallError(f'Fant en annen modlaster eller gammel patch: {name}. Denne må avklares først.')
         loader = [p for p, m in self.game['files'].items() if m['kind'] == 'loader']
-        has_loader = (root/'BepInEx/core').exists() or (root/'winhttp.dll').exists() or (root/'doorstop_config.ini').exists() or (root/'libdoorstop.so').exists()
+        loader_name = self.game.get('loader_name', 'BepInEx')
+        markers = self.game.get('loader_markers', ['BepInEx/core', 'winhttp.dll', 'doorstop_config.ini', 'libdoorstop.so'])
+        has_loader = any(safe_path(root, marker).exists() for marker in markers)
+        # Managed loaders may replace only explicitly approved original files.
+        # Their durable backups are separate from transaction recovery copies.
+        for name, meta in self.game['files'].items():
+            if 'replace_hashes' not in meta:
+                continue
+            hashes = meta['replace_hashes']
+            backup_name = f'.spill-pa-norsk/backups/{self.game["id"]}/{name}'
+            if not isinstance(hashes, list) or not hashes or not all(isinstance(h, str) for h in hashes) or meta.get('backup') != backup_name:
+                raise InstallError(f'Ugyldig sikkerhetskopioppsett for {name}. Ingen filer er endret.')
+            backup = safe_path(root, backup_name)
+            if backup.exists() and (not backup.is_file() or digest(backup.read_bytes()) not in hashes):
+                raise InstallError(f'Sikkerhetskopien av {name} er endret. Ingen filer er endret.')
         if has_loader:
             for name in loader:
                 p = safe_path(root, name)
                 if not p.is_file() or p.read_bytes() != data[name]:
-                    raise InstallError('Eksisterende BepInEx-oppsett avviker fra den testede versjonen. Det blir ikke overskrevet. Bruk pakken med kun oversettelsen hvis oppsettet ditt er kompatibelt.')
+                    raise InstallError(f'Eksisterende {loader_name}-oppsett avviker fra den testede versjonen. Det blir ikke overskrevet. Bruk pakken med kun oversettelsen hvis oppsettet ditt er kompatibelt.')
+        backups = {}
         writes = {}
         for name, content in data.items():
             path = safe_path(root, name)
@@ -209,14 +239,23 @@ class Installer:
             if path.exists():
                 if not path.is_file():
                     raise InstallError(f'En mappe blokkerer {name}.')
-                if path.read_bytes() == content:
+                previous = path.read_bytes()
+                if previous == content:
                     if os.name != "nt" and "mode" in meta and stat.S_IMODE(path.stat().st_mode) != meta["mode"]:
                         writes[name] = content
                     continue
                 if not state or name not in state['owned']:
-                    raise InstallError(f'En eksisterende fil vil bli overskrevet: {name}. Ingen filer er endret.')
+                    if digest(previous) not in meta.get('replace_hashes', []):
+                        raise InstallError(f'En eksisterende fil vil bli overskrevet: {name}. Ingen filer er endret.')
+                    backup_name = meta['backup']
+                    backup = safe_path(root, backup_name)
+                    if backup.exists():
+                        if backup.read_bytes() != previous:
+                            raise InstallError(f'Sikkerhetskopien av {name} tilhører en annen originalfil. Ingen filer er endret.')
+                    else:
+                        backups[backup_name] = previous
             writes[name] = content
-        return root, state, writes, has_loader
+        return root, state, {**backups, **writes}, has_loader
 
     def install(self, folder):
         root, state, writes, has_loader = self.plan(folder)
@@ -225,6 +264,11 @@ class Installer:
         if 'variant' in self.game:receipt['variant'] = self.game['variant']
         writes[self.state_name] = (json.dumps(receipt, indent=2)+'\n').encode()
         modes = {p: m['mode'] for p, m in self.game['files'].items() if 'mode' in m and p in writes}
+        for name, meta in self.game['files'].items():
+            if meta.get('backup') in writes:
+                modes[meta['backup']] = stat.S_IMODE(safe_path(root, name).stat().st_mode)
+        if self.running(self.game['executable']):
+            raise InstallError('Lukk spillet før du fortsetter.')
         self.transaction(root, writes, modes)
         return 'Norsk er installert. ' + self.game['language_help']
 
@@ -235,7 +279,7 @@ class Installer:
         if not state:
             raise InstallError('Fant ingen installasjon laget av dette programmet.')
         self.transaction(root, {**{p: None for p in state['owned']}, self.state_name: None})
-        return 'Norsk er fjernet. BepInEx, andre modder og lagrede spill er beholdt.'
+        return f'Norsk er fjernet. {self.game.get("loader_name", "BepInEx")}, andre modder og lagrede spill er beholdt.'
 
     def transaction(self, root, writes, modes=None):
         modes = modes or {}

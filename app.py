@@ -2,10 +2,11 @@
 from pathlib import Path
 import sys
 import os
+import json
 from PySide6.QtCore import QThread, Signal, QTimer, Qt, QEvent
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QLineEdit, QFileDialog, QCheckBox, QMessageBox, QProgressBar, QComboBox, QSizePolicy)
-from core import Installer, discover_games
+from core import Installer, InstallError, discover_games
 
 BUNDLE = Path(getattr(sys, '_MEIPASS', Path.cwd()/'installer'))/'bundle'
 PROTON_COMMAND = 'WINEDLLOVERRIDES="winhttp=n,b" %command%'
@@ -51,7 +52,7 @@ class Window(QWidget):
         box = QVBoxLayout(self); box.setContentsMargins(28, 24, 28, 24); box.setSpacing(14)
         brand = QLabel('SPILL PÅ NORSK'); box.addWidget(brand)
         title = QLabel(self.engine.game['title']); font=title.font();font.setPointSize(22);font.setBold(True);title.setFont(font);box.addWidget(title)
-        intro = QLabel('Installer norsk bokmål. Alt du trenger følger med i pakken.');intro.setWordWrap(True);box.addWidget(intro)
+        self.intro = QLabel(self.engine.game.get('install_help', 'Installer norsk bokmål. Alt du trenger følger med i pakken.'));self.intro.setWordWrap(True);box.addWidget(self.intro)
         box.addWidget(QLabel('Spillmappe'))
         self.detected = QComboBox(); self.detected.setAccessibleName('Spill funnet i Steam');box.addWidget(self.detected)
         row=QHBoxLayout();self.path=QLineEdit();self.path.setAccessibleName('Spillmappe');self.path.setPlaceholderText('Velg mappa der spillet er installert');row.addWidget(self.path)
@@ -67,9 +68,11 @@ class Window(QWidget):
         if sys.platform.startswith('linux'):
             self.launch_label=QLabel('Oppstart i Steam');font=self.launch_label.font();font.setBold(True);self.launch_label.setFont(font);box.addWidget(self.launch_label)
             self.launch_help=WrappedHelp('Velg spillmappe for å vise riktig startalternativ.');box.addWidget(self.launch_help)
-            command=QHBoxLayout();self.launch_command=QLineEdit();self.launch_command.setReadOnly(True);self.launch_command.setAccessibleName('Steam-startalternativ');command.addWidget(self.launch_command)
-            copy=QPushButton('Kopier');copy.clicked.connect(lambda: QApplication.clipboard().setText(self.launch_command.text()));command.addWidget(copy);box.addLayout(command)
-        foot=QLabel('BepInEx og andre modder beholdes når norsk fjernes.\nForhåndsutgave · '+self.engine.game['version']);foot.setWordWrap(True);box.addWidget(foot)
+            self.launch_row=QWidget();command=QHBoxLayout(self.launch_row);command.setContentsMargins(0,0,0,0)
+            self.launch_command=QLineEdit();self.launch_command.setReadOnly(True);self.launch_command.setAccessibleName('Steam-startalternativ');command.addWidget(self.launch_command)
+            self.launch_copy=QPushButton('Kopier');self.launch_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.launch_command.text()));command.addWidget(self.launch_copy);box.addWidget(self.launch_row)
+            self.launch_row.setVisible(bool(self.engine.game.get('launch_command', PROTON_COMMAND)))
+        self.foot=QLabel();self.foot.setWordWrap(True);box.addWidget(self.foot);self.loader_notice()
         box.addStretch()
         self.detected.currentTextChanged.connect(self.path.setText)
         self.buttons()
@@ -92,7 +95,12 @@ class Window(QWidget):
     def changed(self):
         if hasattr(self,'launch_command'):
             self.launch_command.clear();self.launch_help.setText('Kontroller spillmappa for å vise riktig startalternativ.');self.launch_label.setText('Oppstart i Steam')
+            self.launch_row.hide()
         self.valid=False;self.installed=False;self.status.setText('Kontroller spillmappa før installasjon.');self.buttons()
+
+    def loader_notice(self):
+        loader=self.engine.game.get('loader_name','BepInEx')
+        self.foot.setText(loader+' og andre modder beholdes når norsk fjernes.\nForhåndsutgave · '+self.engine.game['version'])
 
     def buttons(self):
         busy=self.task is not None
@@ -132,8 +140,11 @@ class Window(QWidget):
                     self.launch_label.setText(self.engine.game.get('launch_title','Steam / Proton'))
                     self.launch_help.setText(self.engine.game.get('launch_help',PROTON_HELP))
                     self.launch_command.setText(self.engine.game.get('launch_command',PROTON_COMMAND))
+                    self.launch_row.setVisible(bool(self.launch_command.text()))
                 else:
                     self.launch_command.clear()
+                    self.launch_row.hide()
+            self.loader_notice()
             self.status.setText(message)
         self.start(action,done)
 
@@ -146,7 +157,8 @@ class Window(QWidget):
         self.start(lambda:self.engine.install(path),done)
 
     def remove(self):
-        if QMessageBox.question(self,'Fjern norsk','Fjerne den norske oversettelsen? BepInEx, andre modder og lagrede spill beholdes.') != QMessageBox.Yes:return
+        loader=self.engine.game.get('loader_name','BepInEx')
+        if QMessageBox.question(self,'Fjern norsk','Fjerne den norske oversettelsen? '+loader+', andre modder og lagrede spill beholdes.') != QMessageBox.Yes:return
         path=self.path.text()
         def done(ok,msg):
             self.status.setText(msg)
@@ -158,15 +170,41 @@ class Window(QWidget):
             event.ignore()
         else:event.accept()
 
-if __name__=='__main__':
-    app=QApplication(sys.argv)
+def verify_payload(bundle=BUNDLE):
+    """Resolve every self-contained payload; never discover or open a game folder."""
+    try:
+        engine=Installer(bundle)
+        variants=engine.catalog.get('variants',{'default':{}})
+        games={name:{**engine.catalog,**variant} for name,variant in variants.items()}
+        for game in games.values():
+            if any(meta.get('generate',{}).get('type')=='json-items-overlay' for meta in game['files'].values()):
+                raise InstallError('Denne pakken krever originale spillressurser for språkfilgenerering. '
+                                   '--verify-payload åpner ikke spillmapper.')
+        counts={}
+        for name,game in games.items():
+            engine.game=game
+            counts[name]=len(engine.payload())
+        print(json.dumps({'verified_payloads':sum(counts.values()),'variants':counts}))
+        return 0
+    except Exception as exc:
+        print('Payload-kontroll feilet: '+str(exc),file=sys.stderr)
+        return 1
+
+def main(argv=None,bundle=BUNDLE):
+    args=list(sys.argv if argv is None else argv)
+    if '--verify-payload' in args:
+        return verify_payload(bundle)
+    app=QApplication(args)
     app.setApplicationName('Spill på norsk')
     app.setStyle('Fusion')
-    window=Window();window.show()
-    if '--smoke-test' in sys.argv:
+    window=Window(bundle);window.show()
+    if '--smoke-test' in args:
         # Startup-only CI check: no game writes; lets pending worker complete.
         def end():
             if window.task:QTimer.singleShot(100,end)
             else:app.quit()
         QTimer.singleShot(1500,end)
-    sys.exit(app.exec())
+    return app.exec()
+
+if __name__=='__main__':
+    sys.exit(main())
